@@ -8,18 +8,23 @@ use ICEPAY\Checkout\Exceptions\ApiException;
 use ICEPAY\Checkout\Models\Response\PaymentMethod;
 use Icepay\Payment\Config;
 use Icepay\Payment\Gateway\IcepayClient;
+use Magento\Backend\App\Action;
+use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpPostActionInterface;
-use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 
-class ValidateApiKey implements HttpPostActionInterface
+class ValidateApiKey extends Action implements HttpPostActionInterface
 {
+    public const ADMIN_RESOURCE = 'Magento_Payment::payment';
+
     public function __construct(
-        private readonly RequestInterface $request,
+        Context $context,
         private readonly JsonFactory $resultJsonFactory,
         private readonly Config $config,
         private readonly IcepayClient $client,
-    ) {}
+    ) {
+        parent::__construct($context);
+    }
 
     public function execute()
     {
@@ -71,7 +76,7 @@ class ValidateApiKey implements HttpPostActionInterface
 
     private function getMerchantValue(string $name, callable $defaultValue): ?string
     {
-        $value = $this->request->getParam('merchant' . ucfirst($name));
+        $value = $this->getRequest()->getParam('merchant' . ucfirst($name));
         if ($value !== '' && $value !== '******') {
             return $value;
         }

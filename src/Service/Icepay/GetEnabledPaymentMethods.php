@@ -102,7 +102,7 @@ class GetEnabledPaymentMethods
             $methods = $this->client
                 ->createWithTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)
                 ->getPaymentMethods();
-        } catch (ApiException | \JsonException | \Error $exception) {
+        } catch (ApiException | \JsonException | \TypeError $exception) {
             $this->logger->error(
                 'Unable to retrieve the payment methods that are enabled at Icepay',
                 ['exception' => $exception]

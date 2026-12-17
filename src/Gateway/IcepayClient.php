@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Icepay\Payment\Gateway;
 
-use GuzzleHttp\ClientFactory;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\RequestOptions;
 use ICEPAY\Checkout\CheckoutClient;
@@ -14,7 +13,7 @@ use Icepay\Payment\Config;
 class IcepayClient
 {
     public function __construct(
-        private readonly ClientFactory $clientFactory,
+        private readonly HttpClientFactoryInterface $httpClientFactory,
         private readonly HttpFactory $httpFactory,
         private readonly Config $config,
     ) {}
@@ -47,8 +46,11 @@ class IcepayClient
 
     private function checkoutClient(array $guzzleConfig, string $merchantId, string $merchantSecret): CheckoutClient
     {
-        $guzzle = $this->clientFactory->create(['config' => $guzzleConfig]);
-        $httpClient = new HttpClient($guzzle, $this->httpFactory, $this->httpFactory);
+        $httpClient = new HttpClient(
+            $this->httpClientFactory->create($guzzleConfig),
+            $this->httpFactory,
+            $this->httpFactory
+        );
 
         return (new CheckoutClient($httpClient))->withAuthorization($merchantId, $merchantSecret);
     }

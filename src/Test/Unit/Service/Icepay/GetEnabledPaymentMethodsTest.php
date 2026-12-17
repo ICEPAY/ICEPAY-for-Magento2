@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Icepay\Payment\Test\Unit\Service\Icepay;
 
+use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\RequestOptions;
 use Icepay\Payment\Config;
+use Icepay\Payment\Gateway\IcepayClient;
 use Icepay\Payment\Service\Icepay\GetEnabledPaymentMethods;
 use Icepay\Payment\Test\Fakes\FakeCache;
 use Icepay\Payment\Test\Fakes\FakeConfig;
-use Icepay\Payment\Test\Fakes\FakeIcepayClient;
+use Icepay\Payment\Test\Fakes\FakeHttpClientFactory;
 use Icepay\Payment\Test\Fakes\FakeLogger;
 use Magento\Framework\Serialize\Serializer\Json;
 use PHPUnit\Framework\Attributes\Test;
@@ -32,12 +34,12 @@ class GetEnabledPaymentMethodsTest extends TestCase
     #[Test]
     public function itReturnsNullWithoutCallingIcepayWhenTheCredentialsAreMissing(): void
     {
-        $client = FakeIcepayClient::unused();
+        $transport = FakeHttpClientFactory::unused();
 
-        $methodIds = $this->service(client: $client, config: FakeConfig::withoutCredentials())->execute();
+        $methodIds = $this->service(transport: $transport, config: FakeConfig::withoutCredentials())->execute();
 
         $this->assertNull($methodIds);
-        $this->assertSame(0, $client->requestCount());
+        $this->assertSame(0, $transport->requestCount());
     }
 
     #[Test]
@@ -45,7 +47,7 @@ class GetEnabledPaymentMethodsTest extends TestCase
     {
         $logger = new FakeLogger();
 
-        $methodIds = $this->service(client: FakeIcepayClient::unreachable(), logger: $logger)->execute();
+        $methodIds = $this->service(transport: FakeHttpClientFactory::unreachable(), logger: $logger)->execute();
 
         $this->assertNull($methodIds);
         $this->assertCount(1, $logger->errorMessages());
@@ -56,10 +58,26 @@ class GetEnabledPaymentMethodsTest extends TestCase
     {
         $logger = new FakeLogger();
 
-        $methodIds = $this->service(client: FakeIcepayClient::returning('"nonsense"'), logger: $logger)->execute();
+        $methodIds = $this->service(transport: FakeHttpClientFactory::returning('"nonsense"'), logger: $logger)->execute();
 
         $this->assertNull($methodIds);
         $this->assertCount(1, $logger->errorMessages());
+    }
+
+    #[Test]
+    public function itLetsAProgrammingErrorSurfaceInsteadOfHidingItAsAnUnavailableIcepay(): void
+    {
+        $cache = new FakeCache();
+        $transport = FakeHttpClientFactory::failingWith(new \Error('Call to undefined method'));
+
+        try {
+            $this->service(transport: $transport, cache: $cache)->execute();
+            $this->fail('The error was swallowed');
+        } catch (\Error $error) {
+            $this->assertSame('Call to undefined method', $error->getMessage());
+        }
+
+        $this->assertFalse($cache->load(self::CACHE_KEY));
     }
 
     #[Test]
@@ -78,7 +96,7 @@ class GetEnabledPaymentMethodsTest extends TestCase
     {
         $cache = new FakeCache();
 
-        $this->service(client: FakeIcepayClient::unreachable(), cache: $cache)->execute();
+        $this->service(transport: FakeHttpClientFactory::unreachable(), cache: $cache)->execute();
 
         $this->assertSame('null', $cache->storedValue(self::CACHE_KEY));
         $this->assertSame(300, $cache->storedLifetime(self::CACHE_KEY));
@@ -87,25 +105,25 @@ class GetEnabledPaymentMethodsTest extends TestCase
     #[Test]
     public function itReturnsTheCachedMethodIdsWithoutCallingIcepay(): void
     {
-        $client = FakeIcepayClient::unused();
+        $transport = FakeHttpClientFactory::unused();
         $cache = (new FakeCache())->withEntry(self::CACHE_KEY, '["bancontact"]');
 
-        $methodIds = $this->service(client: $client, cache: $cache)->execute();
+        $methodIds = $this->service(transport: $transport, cache: $cache)->execute();
 
         $this->assertSame(['bancontact'], $methodIds);
-        $this->assertSame(0, $client->requestCount());
+        $this->assertSame(0, $transport->requestCount());
     }
 
     #[Test]
     public function itReturnsNullWithoutCallingIcepayWhenAFailureWasCached(): void
     {
-        $client = FakeIcepayClient::unused();
+        $transport = FakeHttpClientFactory::unused();
         $cache = (new FakeCache())->withEntry(self::CACHE_KEY, 'null');
 
-        $methodIds = $this->service(client: $client, cache: $cache)->execute();
+        $methodIds = $this->service(transport: $transport, cache: $cache)->execute();
 
         $this->assertNull($methodIds);
-        $this->assertSame(0, $client->requestCount());
+        $this->assertSame(0, $transport->requestCount());
     }
 
     #[Test]
@@ -134,35 +152,39 @@ class GetEnabledPaymentMethodsTest extends TestCase
     #[Test]
     public function itCallsIcepayOnlyOnceWhenAskedRepeatedly(): void
     {
-        $client = FakeIcepayClient::returning(self::RESPONSE_BODY);
-        $service = $this->service(client: $client);
+        $transport = FakeHttpClientFactory::returning(self::RESPONSE_BODY);
+        $service = $this->service(transport: $transport);
 
         $service->execute();
         $service->execute();
 
         $this->assertSame(['ideal', 'paypal'], $service->execute());
-        $this->assertSame(1, $client->requestCount());
+        $this->assertSame(1, $transport->requestCount());
     }
 
     #[Test]
     public function itLimitsHowLongTheIcepayRequestMayTakeSoCheckoutCannotHang(): void
     {
-        $client = FakeIcepayClient::returning(self::RESPONSE_BODY);
+        $transport = FakeHttpClientFactory::returning(self::RESPONSE_BODY);
 
-        $this->service(client: $client)->execute();
+        $this->service(transport: $transport)->execute();
 
-        $this->assertSame(2, $client->lastRequestOptions()[RequestOptions::CONNECT_TIMEOUT]);
-        $this->assertSame(5, $client->lastRequestOptions()[RequestOptions::TIMEOUT]);
+        $this->assertSame(2, $transport->lastRequestOptions()[RequestOptions::CONNECT_TIMEOUT]);
+        $this->assertSame(5, $transport->lastRequestOptions()[RequestOptions::TIMEOUT]);
     }
 
     private function service(
-        ?FakeIcepayClient $client = null,
+        ?FakeHttpClientFactory $transport = null,
         ?Config $config = null,
         ?FakeCache $cache = null,
         ?FakeLogger $logger = null,
     ): GetEnabledPaymentMethods {
         return new GetEnabledPaymentMethods(
-            $client ?? FakeIcepayClient::returning(self::RESPONSE_BODY),
+            new IcepayClient(
+                $transport ?? FakeHttpClientFactory::returning(self::RESPONSE_BODY),
+                new HttpFactory(),
+                $config ?? FakeConfig::withCredentials()
+            ),
             $config ?? FakeConfig::withCredentials(),
             $cache ?? new FakeCache(),
             new Json(),

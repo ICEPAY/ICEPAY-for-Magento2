@@ -1,4 +1,4 @@
-const AVAILABLE_METHODS_VARIABLE = 'ICEPAY_AVAILABLE_METHODS';
+const SKIPPED_METHODS_VARIABLE = 'ICEPAY_SKIP_METHODS';
 
 const METHOD_CODE_PREFIX = 'icepay_';
 
@@ -28,26 +28,25 @@ export async function fetchAvailableMethodCodes(baseUrl: string): Promise<string
   return methods.map((method) => method.code).filter((code) => code.startsWith(METHOD_CODE_PREFIX));
 }
 
-export function storeAvailableMethodCodes(methodCodes: string[]): void {
-  process.env[AVAILABLE_METHODS_VARIABLE] = JSON.stringify(methodCodes);
+export function isMethodSkipped(methodCode: string): boolean {
+  return skippedMethodCodes().includes(methodCode);
 }
 
-export function isMethodAvailable(methodCode: string): boolean {
-  return availableMethodCodes().includes(methodCode);
+export function missingMethodCodes(methodCodes: string[]): string[] {
+  return COVERED_METHOD_CODES.filter(
+    (methodCode) => !isMethodSkipped(methodCode) && !methodCodes.includes(methodCode)
+  );
 }
 
 export function uncoveredMethodCodes(methodCodes: string[]): string[] {
   return methodCodes.filter((methodCode) => !COVERED_METHOD_CODES.includes(methodCode));
 }
 
-function availableMethodCodes(): string[] {
-  const stored = process.env[AVAILABLE_METHODS_VARIABLE];
-
-  if (stored === undefined) {
-    throw new Error(`${AVAILABLE_METHODS_VARIABLE} is missing, the Playwright global setup did not run`);
-  }
-
-  return JSON.parse(stored) as string[];
+export function skippedMethodCodes(): string[] {
+  return (process.env[SKIPPED_METHODS_VARIABLE] ?? '')
+    .split(',')
+    .map((methodCode) => methodCode.trim())
+    .filter((methodCode) => methodCode !== '');
 }
 
 async function createGuestCart(baseUrl: string): Promise<string> {

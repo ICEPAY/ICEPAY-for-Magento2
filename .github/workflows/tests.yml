@@ -131,7 +131,11 @@ jobs:
           npm install
           npx playwright install --with-deps chromium
 
+      # Every covered method must be offered in the checkout, except the ones the
+      # test merchant has not enabled at Icepay (comma separated method codes).
       - name: Run Playwright tests
+        env:
+          ICEPAY_SKIP_METHODS: icepay_sofort
         run: BASE_URL="${{ env.magento_url }}/" FORCE_COLOR=true npx playwright test
 
       - name: Dump docker compose logs

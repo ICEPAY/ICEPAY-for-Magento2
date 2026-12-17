@@ -17,10 +17,20 @@ class FakeLogger extends AbstractLogger
 
     public function errorMessages(): array
     {
+        return $this->messagesAtLevel('error');
+    }
+
+    public function warningMessages(): array
+    {
+        return $this->messagesAtLevel('warning');
+    }
+
+    private function messagesAtLevel(string $level): array
+    {
         return array_column(
             array_values(array_filter(
                 $this->records,
-                static fn (array $record): bool => $record['level'] === 'error'
+                static fn (array $record): bool => $record['level'] === $level
             )),
             'message'
         );
