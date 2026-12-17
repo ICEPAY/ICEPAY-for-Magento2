@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 import {VisitCheckoutPaymentPage} from "../Actions/VisitCheckoutPaymentPage";
 import {Checkout} from "../Actions/Checkout";
 import {IcepayPaymentPage} from "../Actions/IcepayPaymentPage";
+import {isMethodSkipped} from "../Support/PaymentMethods";
+
+test.skip(() => isMethodSkipped('icepay_ideal'), 'iDeal is listed in ICEPAY_SKIP_METHODS');
 
 test('Can place a successful order with iDEAL', async ({ page }) => {
   await new VisitCheckoutPaymentPage(page).execute();
